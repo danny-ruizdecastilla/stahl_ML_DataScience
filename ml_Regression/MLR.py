@@ -38,7 +38,7 @@ def rmseCalc(fit, actual):
 
 def maeCalc(fit, actual):
     return float(np.sum(np.abs(np.array(actual) - np.array(fit))) / len(fit))
-def MLR(df , yCol , paramNum , outPath , fixedCols:False):
+def MLR(df , yCol , paramNum , outPath , fixedCols:False , inheritHash : None):
     resultsHash = {}
     reducedX , featureLabels  = featureFiltering(outPath, df ,list(df.columns), "MLRFeats")
     if fixedCols:
@@ -62,6 +62,15 @@ def MLR(df , yCol , paramNum , outPath , fixedCols:False):
     else:
         colList = tuple(reducedX.columns)
         colsCombos = list(combinations(colList , paramNum))
+    if inheritHash is not None:
+        print(f"Removing feature sets from consideration based on inherited data")
+        print(f"Feature sets to consider: {len(colsCombos)}")
+        for key , val in inheritHash.items():
+            featNames = val["featNames"]
+            if tuple(featNames) in colsCombos:
+                colsCombos.remove(tuple(featNames))
+        print(f"Removed {len(inheritHash)} feature sets from consideration based on inherited data")
+        print(f"Remaining feature sets to consider: {len(colsCombos)}")
     for cols in colsCombos:
         X = reducedX[list(cols)]
         scaler = StandardScaler()
@@ -69,9 +78,9 @@ def MLR(df , yCol , paramNum , outPath , fixedCols:False):
         rmseDump = []
         maeDump = []
         rmseTrain = []
-        for i in range(10):
+        for i in range(150):
             mlr = LinearRegression()
-            X_train, X_test, y_train, y_test = train_test_split(X, yCol, test_size=0.4, random_state=i)
+            X_train, X_test, y_train, y_test = train_test_split(X, yCol, test_size=0.2, random_state=i)
             mlr.fit(X_train,y_train)
             y_fit = mlr.predict(X_test)
             y_fitT = mlr.predict(X_train)
@@ -98,17 +107,38 @@ if __name__ == "__main__":
     numParms = int(sys.argv[2])
     outStr = str(sys.argv[3])
     multiExperiment = int(sys.argv[4])
+    inheritDat = int(sys.argv[5])
     dfPath = Path(dfStr)
     outName = dfPath.stem
     outPath = Path(outStr)
     outPath.mkdir(parents=True, exist_ok=True)
     dfMain = pd.read_csv(dfStr)
-    yCol = dfMain["deltadeltaG"]
-    dfMain = dfMain.drop(columns=["deltadeltaG"])
+    yCol = dfMain["log_k2"]
+    dfMain = dfMain.drop(columns=["log_k2", "SMILES" , "ID" ])
     if multiExperiment == 1:
         dfMain = encodeReactionInfo(dfMain)
-    MLRHash = MLR(dfMain , yCol , numParms , outPath , False)
-    MLRFile = outPath / f"{outName}_MLR.dat"
-    with MLRFile.open("w") as f:
-        for key , val in MLRHash.items():
-            f.write(f"{key} : {val}\n\n")
+    if inheritDat == 1:
+        inputDat = input("Input the path to the .dat file you want to inherit from\n")
+        resultsHash = {}
+        with open(inputDat, 'r') as f:
+            lines = f.readlines()
+            data = [line.strip().split() for line in lines]
+            count = 0
+            for row in data:
+                if len(row) > 1:
+                    featNames = row[0].split("&")
+                    featNames = featNames[:-1]  # Remove the last empty string after the last '&'
+                    rmse = float(row[-3].split(",")[0])
+                    resultsHash[count] = {"featNames": featNames, "rmse": rmse}
+                    count += 1
+        MLRHash = MLR(dfMain , yCol , numParms , outPath , False , resultsHash)
+        MLRFile = outPath / f"{outName}_MLR.dat"
+        with MLRFile.open("w") as f:
+            for key , val in MLRHash.items():
+                f.write(f"{key} : {val}\n\n")
+    else:
+        MLRHash = MLR(dfMain , yCol , numParms , outPath , False , None)
+        MLRFile = outPath / f"{outName}_MLR.dat"
+        with MLRFile.open("w") as f:
+            for key , val in MLRHash.items():
+                f.write(f"{key} : {val}\n\n")
