@@ -14,9 +14,12 @@ parentDir = Path(__file__).resolve().parents[2]
 sys.path.append(str(parentDir))
 from DFTWorkflow.ionComGenerator import locateinLog
 from DFTWorkflow.AlkeneFeatures.alkeneStericDougnut import alkeneSemiCylinders
+from DFTWorkflow.AlkeneFeatures.alkeneSlicedOranges import alkeneSlicedOranges
 from dimensionalityReduction.reactivityFeatures import boxGen
 from breadthFirstSearch.radialBasedCorrelation import getCC
 from reaxysProcessing.reaxysSubstrateExtractorV2 import listInputs
+from morfeus import Sterimol, BuriedVolume
+
 #Extract Steric Features from Crest raw XTB coordinates 
 
 class CrestChemical:
@@ -36,32 +39,40 @@ class CrestChemical:
         self.energyFile = energyFile
         self.conformersHash = {}
     def getConformers(self):
-        def is_float(s):
-            try:
-                float(s)
-                return True
-            except ValueError:
-                return False
-        with open(self.strucFile , 'r' ) as f:
-            collectingCoordinates = False
-            for idx , line in enumerate(f):
-                if not collectingCoordinates and line.strip() == self.NumAtoms:   #new conformer!
-                    coordHash = {"atoms" : [] , "coordinates" : []}
-                    collectingCoordinates = True
-                    atomCount = 0
-                elif collectingCoordinates and is_float(line.strip()):
-                    energyLevel = float(line.strip())
-                elif collectingCoordinates and line.split("         ")[0].strip()[:1].isalpha():
-                    lineOptions = line.strip().split("    ")
-                    atom = str(lineOptions[0])
-                    coords = [float(num.strip()) for num in lineOptions if is_float(num.strip())]
-                    coordHash["atoms"].append(atom)
-                    coordHash["coordinates"].append(np.array(coords))
-                    atomCount +=1
-                    if atomCount == int(self.NumAtoms):
-                        self.conformersHash[energyLevel] = coordHash 
-                        collectingCoordinates = False
-        return self.conformersHash
+    if numComs == 0:
+        numComs +=1
+    comCount = 0
+    confHash = {}
+    termMiddle = False
+    atomSet = set()
+    with open(coordsFile , 'r') as file:
+        coordHash = None
+        for idx , line in enumerate(file):
+            #print(line)
+            if comCount ==numComs and coordHash is not None:
+                print(coordHash)
+                confHash[pathNameMAST + "_conf_" + str(comCount)] = {"EnergyLevel" : energyLevel , "coordinates" : coordHash}
+                termMiddle = True
+                break
+            elif line.strip() == str(numAtoms):#Begin
+                if coordHash is None:#intialize
+                    coordHash = {}
+                else: #new 3d conformer
+                    confHash[pathNameMAST + "_conf_" + str(comCount)] = {"EnergyLevel" : energyLevel , "coordinates" : coordHash}
+                    coordHash = {}
+                    comCount +=1
+            elif line.split("         ")[0].strip()[:1].isalpha():
+                lineOptions = line.strip().split("    ")
+                atom = str(lineOptions[0])
+                atomSet.add(atom)
+                coords = [num.strip() for num in lineOptions if is_float(num.strip())]
+                coordHash[str(idx) + "," + atom] = coords
+                #print("atom List:" , len(coordHash.keys()))
+            elif is_float(line.strip()):
+                #Energy level
+                energyLevel = float(line.strip())
+        if not termMiddle:
+            confHash[pathNameMAST + "_conf_" + str(comCount)] = {"EnergyLevel" : energyLevel , "coordinates" : coordHash}
     def getBoltzmannWeights(self , hartree , temperature ):
         if hartree:
             R = 1.987204e-3
