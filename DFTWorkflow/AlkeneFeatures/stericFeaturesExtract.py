@@ -159,6 +159,8 @@ def ETKDGFeats(featureList , alkeneID , ETKDGPath ):
                     atom = str(lineOptions[0])
                     coords = [float(num) for num in lineOptions[1:4]]
                     coordHash[idx-1] = [atom , "0" , coords[0] , coords[1] , coords[2]]
+        print(coordHash)
+
         if "%Vbur" in featureList:
 
             radList = [2.0,2.5 , 3.0 , 3.5]
@@ -172,16 +174,15 @@ def ETKDGFeats(featureList , alkeneID , ETKDGPath ):
                 elements.append(str(coords[0]))
                 coordinates.append(np.array(coords[2:5]))
 
-                for rad in radList:
-                    print(int(cc[0]) , int(cc[1]))
-                    vburC1 = BuriedVolume(elements,coordinates,int(cc[0]),include_hs=True,radius=rad).fraction_buried_volume
-                    vburC2 = BuriedVolume(elements,coordinates,int(cc[1]),include_hs=True,radius=rad).fraction_buried_volume
-                    delta = np.abs(vburC1 - vburC2)
-                    mean = np.mean([vburC1, vburC2])
-                    BurVolHash[f"{rad}_Ang_Vburr_mean"] = delta
-                    BurVolHash[f"{rad}_Ang_Vburr_delta"] = mean
-                    BurVolHash[f"{rad}_Ang_Vburr_Cmx"] = vburC1
-                    BurVolHash[f"{rad}_Ang_Vburr_Cmn"] = vburC2
+            for rad in radList:
+                vburC1 = BuriedVolume(elements,coordinates,int(cc[0]),include_hs=True,radius=rad).fraction_buried_volume
+                vburC2 = BuriedVolume(elements,coordinates,int(cc[1]),include_hs=True,radius=rad).fraction_buried_volume
+                delta = np.abs(vburC1 - vburC2)
+                mean = np.mean([vburC1, vburC2])
+                BurVolHash[f"{rad}_Ang_Vburr_mean"] = delta
+                BurVolHash[f"{rad}_Ang_Vburr_delta"] = mean
+                BurVolHash[f"{rad}_Ang_Vburr_Cmx"] = vburC1
+                BurVolHash[f"{rad}_Ang_Vburr_Cmn"] = vburC2
 
             hashList.append(BurVolHash)
         if "firstContactVbur" in featureList:
@@ -202,6 +203,7 @@ def ETKDGFeats(featureList , alkeneID , ETKDGPath ):
             for _, coords in coordHash.items():
                 elements.append(str(coords[0]))
                 coordinates.append(np.array(coords[2:5]))
+
             c1Vbur = BuriedVolume(elements,coordinates,int(cc[0]),include_hs=True,radius=2.0).fraction_buried_volume
             c2Vbur = BuriedVolume(elements,coordinates,int(cc[1]),include_hs=True,radius=2.0).fraction_buried_volume
             if c1Vbur >= c2Vbur:
@@ -277,23 +279,24 @@ def ETKDGFeats(featureList , alkeneID , ETKDGPath ):
             atoms = []
             idxList = []
             symbols = []
-            for atomIdx , coords in coordHash.items():
+            atomIdx = 0
+            for _, coords in coordHash.items():
                 idxList.append(atomIdx)
                 atoms.append(coords[2:5])
                 symbols.append(coords[0])
-                atomIdx +=1
                 if atomIdx == cc[0]:
                     c1_coords = np.array(coords[2:5])
                     c1Idx = atomIdx
                 elif atomIdx == cc[1]:
                     c2_coords = coords[2:5]
                     c2Idx = atomIdx
-                if (atomIdx-1) in CminNeighbors:
+                if atomIdx in CminNeighbors:
                     crds = np.array(coords[2:5])
                     CminContacts.append(crds) 
-                if (atomIdx-1) in CmaxNeighbors:
+                if atomIdx in CmaxNeighbors:
                     crds = np.array(coords[2:5])
                     CmaxContacts.append(crds) 
+                atomIdx +=1
             C1Hash = {"0" : c1_coords , "1" : CminContacts , "idx" : c1Idx}
             C2Hash = {"0" : c2_coords , "1" : CmaxContacts , "idx" : c2Idx}
             for rad in radList:
@@ -399,7 +402,7 @@ def ETKDGFeats(featureList , alkeneID , ETKDGPath ):
             for rad in radList:
                 #print(C1 , C2)
                 cStr = 0
-                for i in range(cc):
+                for i in range(len(cc)):
                     cStr +=1
                     cH = f"C" + str(cStr)
                     alkeneCarbon = cc[i]
