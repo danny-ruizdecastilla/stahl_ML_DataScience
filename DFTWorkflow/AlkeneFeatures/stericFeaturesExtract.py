@@ -370,24 +370,21 @@ def ETKDGFeats(featureList , alkeneID , ETKDGPath ):
             Vburr_SemiCylinders ={}
             for rad in radList:
                 piList = []
-                piList_lowE = []
                 orthList = []
-                orthList_lowE = []
                 capList = []
-                capList_lowE = []
                 for segment in segmentList:
                     Vburr_SemiCylinders[f"Vbur_{segment}_{rad}"] = cappedSemis[segment][rad][0]
                     if "Pi" in segment:
                         piList.append(cappedSemis[segment][rad][0])
-                        if len(piList) == 2 and len(piList_lowE) == 2:
+                        if len(piList) == 2:
                             Vburr_SemiCylinders[f"Vbur_deltaPi_{rad}"] = np.abs(piList[0] - piList[1])
                     elif "Orth" in segment:
                         orthList.append(cappedSemis[segment][rad][0])
-                        if len(orthList) == 2 and len(orthList_lowE) == 2:
+                        if len(orthList) == 2:
                             Vburr_SemiCylinders[f"Vbur_deltaOrth_{rad}"] = np.abs(orthList[0] - orthList[1])
                     elif "Cap" in segment:
                         capList.append(cappedSemis[segment][rad][0])
-                        if len(capList) == 2 and len(capList_lowE) == 2:
+                        if len(capList) == 2:
                             Vburr_SemiCylinders[f"Vbur_deltaCap_{rad}"] = np.abs(capList[0] - capList[1])
                     else:
                         continue
