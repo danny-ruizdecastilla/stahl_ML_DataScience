@@ -255,6 +255,9 @@ def ETKDGFeats(featureList , alkeneID , ETKDGPath ):
             avgFace2 = (vBurContacts[f"C_1_2_{rad}"] + vBurContacts[f"C_2_2_{rad}"]) /2 
             avg1 = (vBurContacts[f"C_1_1_{rad}"] + vBurContacts[f"C_1_2_{rad}"]) /2 
             avg2 = (vBurContacts[f"C_2_1_{rad}"] + vBurContacts[f"C_2_2_{rad}"]) /2 
+            vBurContacts[f"avg_Faces__1_{rad}"] = avgFace1
+            vBurContacts[f"avg_Faces__2_{rad}"] = avgFace2
+            vBurContacts[f"tot_Faces_{rad}"] = (avgFace1 + avgFace2)
             vBurContacts[f"delta_Faces_{rad}"] = np.abs(avgFace1-avgFace2)
             vBurContacts[f"delta_Ends_{rad}"] = np.abs(avg1-avg2)
 
