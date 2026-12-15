@@ -142,7 +142,6 @@ class CrestChemical:
         for conformer , infoHash in self.conformersHash.items():
             CmaxContacts = []
             CminContacts = []
-            fileStr = f"{name}.log"
             idx = 0
             for _ , coords in coordHash.items():
                 idx +=1
