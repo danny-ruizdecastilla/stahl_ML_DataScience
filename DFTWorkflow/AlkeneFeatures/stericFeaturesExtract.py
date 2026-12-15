@@ -126,33 +126,87 @@ class CrestChemical:
             burriedVolumeHash[f"{rad}_Ang_Vburr_mean"] = meanVburr
             burriedVolumeHash[f"{rad}_Ang_Vburr_delta"] = deltaVburr
         return burriedVolumeHash
-    def getCappedSemiCylinders(self , alkeneIndex , radList , g ):
+    def getCappedSemiCylinders(self , atoms , radList ):
         burriedVolumeHash = {}
         boltzSum = sum(self.boltzmannFactors)
+        segmentList = ["maxSemiPi" , "minSemiPi" , "maxSemiOrth" , "minSemiOrth" , "maxCap" , "minCap" , "CburrTot"]
+        cappedSemis = {segment : {r : [] for r in radList} for segment in segmentList}
+        molec = Chem.MolFromSmiles(self.smiles)
+        molec = Chem.AddHs(molec)
+        C1Neighbors = list(molec.GetAtomWithIdx(atoms["C1"][0]).GetNeighbors())
+        C1Neighbors = [nbr.GetIdx() for nbr in C1Neighbors if nbr.GetIdx() != atoms["C2"][0]]
+        C2Neighbors = list(molec.GetAtomWithIdx(atoms["C2"][0]).GetNeighbors())
+        C2Neighbors = [nbr.GetIdx() for nbr in C2Neighbors if nbr.GetIdx() != atoms["C1"][0]]
+        
+        #C1Hash = {"0" : [x,y,z] , "1" : [[x,y,z] , [x,y,z]]  , "idx" : idx}
+        for conformer , infoHash in self.conformersHash.items():
+            CmaxContacts = []
+            CminContacts = []
+            fileStr = f"{name}.log"
+            idx = 0
+            for _ , coords in coordHash.items():
+                idx +=1
+                if idx == C1:
+                    c1_coords = np.array(coords[2:5])
+                    c1Idx = idx
+                elif idx == C2:
+                    c2_coords = coords[2:5]
+                    c2Idx = idx 
+                if (idx-1) in CminNeighbors:
+                    crds = np.array(coords[2:5])
+                    CminContacts.append(crds) 
+                if (idx-1) in CmaxNeighbors:
+                    crds = np.array(coords[2:5])
+                    CmaxContacts.append(crds) 
+            C1Hash = {"0" : c1_coords , "1" : CminContacts , "idx" : c1Idx}
+            C2Hash = {"0" : c2_coords , "1" : CmaxContacts , "idx" : c2Idx}
+            for rad in radList:
+                mainCylinder = alkeneSemiCylinders(C1Hash , C2Hash , rad , 0.15)
+                mainCylinder.getAtoms(coordHash ,{"Nan" : "Nan"} , False)
+                segmentHash = mainCylinder.getBurriedVolume(True , False)
+                #Cburr = mainCylinder.getBurriedVolume(False , False)
+                for segment in segmentList:
+                    cappedSemis[segment][rad].append(segmentHash[segment])
+
+        weights = boltzmannDF["boltzWeights"]
+        SemiCylinder_lowEIdx = max(enumerate(weights), key=lambda x: x[1])[0]
+        weight_sum = weights.sum()
+        #print(cappedSemis)
+        semiCylinders = {segment : {rad : (np.asarray(cappedSemis[segment][rad]) * weights).sum() for rad in radList } for segment in segmentList}
+        semiCylinders_lowE = {segment : {rad : cappedSemis[segment][rad][SemiCylinder_lowEIdx] for rad in radList } for segment in segmentList}
+
+        Vburr_SemiCylinders ={}
         for rad in radList:
-            enum = 0
-            for conformer , infoHash in self.conformersHash.items():
-                boltzFact = self.boltzmannFactors[enum]
-                coordHash = {}
-                for i in range(self.NumAtoms):
-                    atom = infoHash["atoms"][i]
-                    coordinates = infoHash["coordinates"][i]
-                    coordHash[i] = [atom , "0" ]
-                    for coord in coordinates:
-                        coordHash[i].append(coord)
-                    if i in alkeneIndex:
-                        contacts  =  list(g.neighbors(i))
-                        
-                mainCylinder = alkeneSemiCylinders(C1Hash , C2Hash , rad)
-                mainCylinder.getAtoms(coordHash)
-                maxSemi , minSemi = mainCylinder.getBurriedVolume(True)
-                Cburr = mainCylinder.getBurriedVolume(False)
-                enum +=1
-                weightedVbur = boltzFact * vBur
-                totVburr += weightedVbur
-            avgVbur = totVburr / boltzSum
-            burriedVolumeHash[saveStr] = avgVbur
-        return burriedVolumeHash
+            piList = []
+            piList_lowE = []
+            orthList = []
+            orthList_lowE = []
+            capList = []
+            capList_lowE = []
+            for segment in segmentList:
+                Vburr_SemiCylinders[f"Vbur_{segment}_{rad}"] = semiCylinders[segment][rad]
+                Vburr_SemiCylinders[f"Vbur_{segment}_{rad}_lowE"] = semiCylinders_lowE[segment][rad]
+                if "Pi" in segment:
+                    piList.append(semiCylinders[segment][rad])
+                    piList_lowE.append(semiCylinders_lowE[segment][rad])
+                    if len(piList) == 2 and len(piList_lowE) == 2:
+                        Vburr_SemiCylinders[f"Vbur_deltaPi_{rad}"] = np.abs(piList[0] - piList[1])
+                        Vburr_SemiCylinders[f"Vbur_deltaPi_{rad}_lowE"] = np.abs(piList_lowE[0] - piList_lowE[1])
+                elif "Orth" in segment:
+                    orthList.append(semiCylinders[segment][rad])
+                    orthList_lowE.append(semiCylinders_lowE[segment][rad])
+                    if len(orthList) == 2 and len(orthList_lowE) == 2:
+                        Vburr_SemiCylinders[f"Vbur_deltaOrth_{rad}"] = np.abs(orthList[0] - orthList[1])
+                        Vburr_SemiCylinders[f"Vbur_deltaOrth_{rad}_lowE"] = np.abs(orthList_lowE[0] - orthList_lowE[1])
+                elif "Cap" in segment:
+                    capList.append(semiCylinders[segment][rad])
+                    capList_lowE.append(semiCylinders_lowE[segment][rad])
+                    if len(capList) == 2 and len(capList_lowE) == 2:
+                        Vburr_SemiCylinders[f"Vbur_deltaCap_{rad}"] = np.abs(capList[0] - capList[1])
+                        Vburr_SemiCylinders[f"Vbur_deltaCap_{rad}_lowE"] = np.abs(capList_lowE[0] - capList_lowE[1])
+                else:
+                    continue
+        hashList.append(Vburr_SemiCylinders)
 
 def ETKDGFeats(featureList , alkeneID , ETKDGPath ):
     featuresMASTDF = pd.DataFrame()
