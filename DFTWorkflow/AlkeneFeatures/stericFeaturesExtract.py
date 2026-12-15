@@ -27,18 +27,18 @@ class CrestChemical:
         self.name = name
         self.smiles = smiles
         self.strucFile = strucFile
-        with open(strucFile, 'r') as f:
+        with open(strucFile , 'r') as f:
+            numAtoms = int(f.readline().strip())
+        self.numAtoms = numAtoms
+        with open(energyFile, 'r') as f:
             counts = 0
-            first = f.readline().strip()
             for line in f:
-                line = line.strip()
-                if line == first:
-                    counts +=1
-        self.NumAtoms = first
+                counts += 1
         self.NumConfs = counts 
         self.energyFile = energyFile
         self.conformersHash = {}
     def getConformers(self):
+        numAtoms = self.numAtoms
         def is_float(num):
             try:
                 float(num)
@@ -47,8 +47,8 @@ class CrestChemical:
                 return False
         coordsFile = self.strucFile
         pathNameMAST = self.name
-        numAtoms = self.NumAtoms
         numComs = self.NumConfs
+        print(numComs)
         comCount = 0
         confHash = {}
         termMiddle = False
@@ -56,31 +56,41 @@ class CrestChemical:
         with open(coordsFile , 'r') as file:
             coordHash = None
             for idx , line in enumerate(file):
-                #print(line)
                 if comCount ==numComs and coordHash is not None:
                     print(coordHash)
                     confHash[pathNameMAST + "_conf_" + str(comCount)] = {"EnergyLevel" : energyLevel , "coordinates" : coordHash}
                     termMiddle = True
+                    atomIdx = 0
                     break
                 elif line.strip() == str(numAtoms):#Begin
+                    print("Begin")
                     if coordHash is None:#intialize
+                        self.NumAtoms = int(line.strip())
                         coordHash = {}
+                        atomIdx = 0
                     else: #new 3d conformer
+                        print(coordHash)
                         confHash[pathNameMAST + "_conf_" + str(comCount)] = {"EnergyLevel" : energyLevel , "coordinates" : coordHash}
                         coordHash = {}
                         comCount +=1
+                        #reset atomIdx for new conformer
+                        atomIdx = 0
                 elif line.split("         ")[0].strip()[:1].isalpha():
                     lineOptions = line.strip().split("    ")
                     atom = str(lineOptions[0])
                     atomSet.add(atom)
                     coords = [num.strip() for num in lineOptions if is_float(num.strip())]
-                    coordHash[str(idx) + "," + atom] = coords
+                    print(coords)
+                    coordHash[atomIdx] = [atom , 0 , float(coords[0]) , float(coords[1]) , float(coords[2])]
+                    atomIdx += 1
                     #print("atom List:" , len(coordHash.keys()))
                 elif is_float(line.strip()):
                     #Energy level
                     energyLevel = float(line.strip())
             if not termMiddle:
+                print(coordHash)
                 confHash[pathNameMAST + "_conf_" + str(comCount)] = {"EnergyLevel" : energyLevel , "coordinates" : coordHash}
+                atomIdx = 0
         self.conformersHash = confHash
         self.atomSet = atomSet
     def getBoltzmannWeights(self , temperature):
@@ -108,9 +118,9 @@ class CrestChemical:
                 for conformer , infoHash in self.conformersHash.items():
                     atomList = []
                     coordList = []
-                    for atoms , coords in infoHash["coordinates"].items():
-                        atomList.append(atoms.split(",")[1])
-                        coordList.append([float(num) for num in coords])
+                    for atomIdx , coords in infoHash["coordinates"].items():
+                        atomList.append(coords[0])
+                        coordList.append(np.array(coords[2:5]))
                     boltzFact = self.boltzmannFactors[enum]
                     vBur = BuriedVolume(atomList ,coordList,atom,include_hs=True,radius=rad).fraction_buried_volume
                     if enum == self.lowEIndex:
@@ -126,35 +136,28 @@ class CrestChemical:
             burriedVolumeHash[f"{rad}_Ang_Vburr_mean"] = meanVburr
             burriedVolumeHash[f"{rad}_Ang_Vburr_delta"] = deltaVburr
         return burriedVolumeHash
-    def getCappedSemiCylinders(self , atoms , radList ):
+    def getCappedSemiCylinders(self , C1 , C2 , radList  , C1Neighbors , C2Neighbors):
         burriedVolumeHash = {}
         boltzSum = sum(self.boltzmannFactors)
         segmentList = ["maxSemiPi" , "minSemiPi" , "maxSemiOrth" , "minSemiOrth" , "maxCap" , "minCap" , "CburrTot"]
         cappedSemis = {segment : {r : [] for r in radList} for segment in segmentList}
-        molec = Chem.MolFromSmiles(self.smiles)
-        molec = Chem.AddHs(molec)
-        C1Neighbors = list(molec.GetAtomWithIdx(atoms["C1"][0]).GetNeighbors())
-        C1Neighbors = [nbr.GetIdx() for nbr in C1Neighbors if nbr.GetIdx() != atoms["C2"][0]]
-        C2Neighbors = list(molec.GetAtomWithIdx(atoms["C2"][0]).GetNeighbors())
-        C2Neighbors = [nbr.GetIdx() for nbr in C2Neighbors if nbr.GetIdx() != atoms["C1"][0]]
         
         #C1Hash = {"0" : [x,y,z] , "1" : [[x,y,z] , [x,y,z]]  , "idx" : idx}
         for conformer , infoHash in self.conformersHash.items():
             CmaxContacts = []
             CminContacts = []
-            idx = 0
-            for _ , coords in coordHash.items():
-                idx +=1
+            coordHash = infoHash["coordinates"]
+            for idx , coords in coordHash.items():
                 if idx == C1:
                     c1_coords = np.array(coords[2:5])
                     c1Idx = idx
                 elif idx == C2:
-                    c2_coords = coords[2:5]
+                    c2_coords = np.array(coords[2:5])
                     c2Idx = idx 
-                if (idx-1) in CminNeighbors:
+                if idx in C1Neighbors:
                     crds = np.array(coords[2:5])
                     CminContacts.append(crds) 
-                if (idx-1) in CmaxNeighbors:
+                if idx in C2Neighbors:
                     crds = np.array(coords[2:5])
                     CmaxContacts.append(crds) 
             C1Hash = {"0" : c1_coords , "1" : CminContacts , "idx" : c1Idx}
@@ -167,12 +170,9 @@ class CrestChemical:
                 for segment in segmentList:
                     cappedSemis[segment][rad].append(segmentHash[segment])
 
-        weights = boltzmannDF["boltzWeights"]
-        SemiCylinder_lowEIdx = max(enumerate(weights), key=lambda x: x[1])[0]
-        weight_sum = weights.sum()
         #print(cappedSemis)
-        semiCylinders = {segment : {rad : (np.asarray(cappedSemis[segment][rad]) * weights).sum() for rad in radList } for segment in segmentList}
-        semiCylinders_lowE = {segment : {rad : cappedSemis[segment][rad][SemiCylinder_lowEIdx] for rad in radList } for segment in segmentList}
+        semiCylinders = {segment : {rad : (np.asarray(cappedSemis[segment][rad]) * self.boltzmannFactors).sum() / sum(self.boltzmannFactors) for rad in radList } for segment in segmentList}
+        semiCylinders_lowE = {segment : {rad : cappedSemis[segment][rad][self.lowEIndex] for rad in radList } for segment in segmentList}
 
         Vburr_SemiCylinders ={}
         for rad in radList:
@@ -205,12 +205,199 @@ class CrestChemical:
                         Vburr_SemiCylinders[f"Vbur_deltaCap_{rad}_lowE"] = np.abs(capList_lowE[0] - capList_lowE[1])
                 else:
                     continue
-        hashList.append(Vburr_SemiCylinders)
+        return Vburr_SemiCylinders
+    def getSterimol(self , atoms , radList , cc):
+        sterimolHash = {}
+        boltzSum = sum(self.boltzmannFactors)
+        for rad in radList:
+            for atom , name in atoms.items():
+                otherCarbon = cc[0] if atom == cc[1] else cc[1]
+                symbol = name[0]
+                saveStr = f"{symbol}_sterimol_{rad}" #C1_sterimol_2.0_B1
+                enum = 0
+                totB1 = 0
+                totB5 = 0
+                totL = 0
+                for conformer , infoHash in self.conformersHash.items():
+                    atomList = []
+                    coordList = []
+                    for atomIdx , coords in infoHash["coordinates"].items():
+                        atomList.append(coords[0])
+                        coordList.append(np.array(coords[2:5]))
+                    boltzFact = self.boltzmannFactors[enum]
+                    sterimolObj = Sterimol(atomList, coordList, int(atom + 1 ), int(otherCarbon+1)) 
+                    sterimolObj.bury(method="delete", sphere_radius=float(rad))
+                    B1 = sterimolObj.B_1_value
+                    B5 = sterimolObj.B_5_value
+                    L = sterimolObj.L_value
+                    if enum == self.lowEIndex:
+                        sterimolHash[f"{saveStr}_B1_lowE"] = B1
+                        sterimolHash[f"{saveStr}_B5_lowE"] = B5
+                        sterimolHash[f"{saveStr}_L_lowE"] = L
+                    enum +=1
+                    weightedB1 = boltzFact * B1
+                    weightedB5 = boltzFact * B5
+                    weightedL = boltzFact * L
+                    totB1 += weightedB1
+                    totB5 += weightedB5
+                    totL += weightedL
+                avgB1 = totB1 / boltzSum
+                avgB5 = totB5 / boltzSum
+                avgL = totL / boltzSum
+
+                sterimolHash[f"{saveStr}_B1"] = avgB1
+                sterimolHash[f"{saveStr}_B5"] = avgB5
+                sterimolHash[f"{saveStr}_L"] = avgL
+        return sterimolHash
+    def getFirstContact(self , atoms , radList , vBurHash):
+        idxCount = 0
+        for conf , infoHash in self.conformersHash.items():
+            coordHash = infoHash["coordinates"]
+            elements = []
+            coordinates = []
+            for _, coords in coordHash.items():
+                elements.append(str(coords[0]))
+                coordinates.append(np.array(coords[2:5]))
+            if idxCount == self.lowEIndex:
+                c1Vbur = BuriedVolume(elements,coordinates,atoms[0],include_hs=True,radius=2.0).fraction_buried_volume
+                c2Vbur = BuriedVolume(elements,coordinates,atoms[1],include_hs=True,radius=2.0).fraction_buried_volume
+                if c1Vbur >= c2Vbur:
+                    orientationHash = {f"C_{atoms[0]}" : "C_1" , f"C_{atoms[1]}" : "C_2"}
+                else:
+                    orientationHash = {f"C_{atoms[0]}" : "C_2" , f"C_{atoms[1]}" : "C_1"}
+                c1 = next((k for k, v in orientationHash.items() if v == "C_1"), None)
+                c2 = next((k for k, v in orientationHash.items() if v == "C_2"), None)
+                c1Contacts = list(vBurHash[c1].keys())
+                c2Contacts = list(vBurHash[c2].keys())
+                length1 = np.linalg.norm(coordinates[c1Contacts[0]] - coordinates[c2Contacts[0]])
+                length2 = np.linalg.norm(coordinates[c1Contacts[0]] - coordinates[c2Contacts[1]])
+                if len(set(c1Contacts + c2Contacts)) == 3:
+                    #some tricyclic things going on
+                    intersection = list(set(c1Contacts) & set(c2Contacts))[0]
+                    bondHash = {"face1" : [intersection] , "face2" : [contact for contact in (c1Contacts + c2Contacts) if contact != intersection]}
+                elif len(set(c1Contacts + c2Contacts)) == 2:
+                    intersection = list(set(c1Contacts) & set(c2Contacts))[0]
+                    intersection2 = list(set(c1Contacts) & set(c2Contacts))[1]
+                    bondHash = {"face1" : [intersection] , "face2" : [intersection2]}
+                else:
+                    if length1 < length2:
+                        #1 and 1 orientations are good 
+                        bondHash = {"face1" : [c1Contacts[0] , c2Contacts[0]] , "face2" : [c1Contacts[1] , c2Contacts[1]]}
+                    else:
+                        #1 and 2 orientations need to be switched
+                        bondHash = {"face1" : [c1Contacts[0] , c2Contacts[1]] , "face2" : [c1Contacts[1] , c2Contacts[0]]}
+            idxCount +=1
+            for atom in vBurHash:
+                for neighbor in vBurHash[atom]:
+                    for rad in vBurHash[atom][neighbor]:
+                        vBurHash[atom][neighbor][rad].append(BuriedVolume(elements,coordinates,int(neighbor),include_hs=True,radius=rad).fraction_buried_volume)
+        vBurContactsAvg = {atom : {contact : {rad : ((np.asarray(vBurHash[atom][contact][rad])*self.boltzmannFactors).sum() / sum(self.boltzmannFactors)) for rad in vBurHash[atom][contact]} for contact in vBurHash[atom]} for atom in vBurHash}
+        vBurContactslowE = {atom : {contact : {rad : vBurHash[atom][contact][rad][self.lowEIndex] for rad in vBurHash[atom][contact]} for contact in vBurHash[atom]} for atom in vBurHash}
+        vBurContacts = {}
+        #print(bondHash)
+        for atom in vBurHash:
+            orientation = orientationHash[atom]
+            #print(atom)
+            for contact in vBurContactsAvg[atom]:
+                #print(contact)
+                if contact in bondHash["face1"]:
+                    face = "1"
+                else:
+                    face = "2"
+                for rad in radList:
+                    vBurContacts[f"{orientation}_{face}_{rad}"] = vBurContactsAvg[atom][contact][rad]
+                    vBurContacts[f"{orientation}_{face}_{rad}_lowE"] = vBurContactslowE[atom][contact][rad]
+        #print(vBurContacts)
+        for rad in radList:
+            avgFace1 = (vBurContacts[f"C_1_1_{rad}"] + vBurContacts[f"C_2_1_{rad}"]) /2 
+            avgFace2 = (vBurContacts[f"C_1_2_{rad}"] + vBurContacts[f"C_2_2_{rad}"]) /2 
+            avg1 = (vBurContacts[f"C_1_1_{rad}"] + vBurContacts[f"C_1_2_{rad}"]) /2 
+            avg2 = (vBurContacts[f"C_2_1_{rad}"] + vBurContacts[f"C_2_2_{rad}"]) /2 
+            vBurContacts[f"avg_Faces__1_{rad}"] = avgFace1
+            vBurContacts[f"avg_Faces__2_{rad}"] = avgFace2
+            vBurContacts[f"tot_Faces_{rad}"] = (avgFace1 + avgFace2)
+            vBurContacts[f"delta_Faces_{rad}"] = np.abs(avgFace1-avgFace2)
+            vBurContacts[f"delta_Ends_{rad}"] = np.abs(avg1-avg2)
+        return vBurContacts
+    def getSlicedOranges(self , C1 , C2 , radList , C1Neighbors , C2Neighbors):
+        orangeData = {atom: {quad: {r: [] for r in radList} for quad in range(4)} for atom in ("C1", "C2")}
+
+        for conf , infoHash in self.conformersHash.items():
+            CmaxContacts = []
+            CminContacts = []
+            coordHash = infoHash["coordinates"]
+            atoms = []
+            idxList = []
+            symbols = []
+            for atomIdx , coords in coordHash.items():
+                idxList.append(atomIdx)
+                atoms.append(coords[2:5])
+                symbols.append(coords[0])
+                if atomIdx == C1:
+                    c1_coords = np.array(coords[2:5])
+                    c1Idx = atomIdx
+                elif atomIdx == C2:
+                    c2_coords = np.array(coords[2:5])
+                    c2Idx = atomIdx
+                if atomIdx in C1Neighbors:
+                    crds = np.array(coords[2:5])
+                    CminContacts.append(crds) 
+                elif atomIdx in C2Neighbors:
+                    crds = np.array(coords[2:5])
+                    CmaxContacts.append(crds) 
+            C1Hash = {"0" : c1_coords , "1" : CminContacts , "idx" : c1Idx}
+            C2Hash = {"0" : c2_coords , "1" : CmaxContacts , "idx" : c2Idx}
+            for rad in radList:
+                alkeneOranges = alkeneSlicedOranges(C1Hash , C2Hash , rad)
+                alkeneOranges.getAtoms(atoms , idxList , symbols ,{"Nan" : "Nan"} , False)
+                orangeSlices = alkeneOranges.slicedOranges(True , False , False ,"alkene")
+
+                for center in ("C1", "C2"):
+                    for quad in range(4):
+                        orangeData[center][quad][rad].append(
+                            orangeSlices[f"{center}_quad_{quad}"]
+                        )
+        vburAvg = {
+            center: {
+                quad: {
+                    r: (
+                        np.asarray(orangeData[center][quad][r]) * self.boltzmannFactors
+                    ).sum() /sum(self.boltzmannFactors)
+                    for r in radList
+                }
+                for quad in range(4)
+            }
+            for center in ("C1", "C2")
+        }
+        vburLowE = {
+            center: {
+                quad: {
+                    r: orangeData[center][quad][r][self.lowEIndex]
+                    for r in radList
+                }
+                for quad in range(4)
+            }
+            for center in ("C1", "C2")
+        }
+        vburOrangeSlices = {}
+
+        for center in ("C1", "C2"):
+            for quad in range(4):
+                for rad in radList:
+
+                    vburOrangeSlices[
+                        f"vbur{center}_slice{quad}_{rad}"
+                    ] = vburAvg[center][quad][rad]
+
+                    vburOrangeSlices[
+                        f"vbur{center}_slice{quad}_{rad}_lowE"
+                    ] = vburLowE[center][quad][rad]
+        return vburOrangeSlices
 
 def ETKDGFeats(featureList , alkeneID , ETKDGPath ):
     featuresMASTDF = pd.DataFrame()
     for id , smilesStr in alkeneID.items():
-        print(id,smilesStr)
+        #print(id,smilesStr)
         hashList = []
         cc , molec = getCC(smilesStr)
         idHash = {"SMILES" : smilesStr , "ID" : id}  
@@ -229,7 +416,7 @@ def ETKDGFeats(featureList , alkeneID , ETKDGPath ):
                     atom = str(lineOptions[0])
                     coords = [float(num) for num in lineOptions[1:4]]
                     coordHash[idx-1] = [atom , "0" , coords[0] , coords[1] , coords[2]]
-        print(coordHash)
+        #print(coordHash)
 
         if "%Vbur" in featureList:
 
@@ -249,10 +436,10 @@ def ETKDGFeats(featureList , alkeneID , ETKDGPath ):
                 vburC2 = BuriedVolume(elements,coordinates,int(cc[1]),include_hs=True,radius=rad).fraction_buried_volume
                 delta = np.abs(vburC1 - vburC2)
                 mean = np.mean([vburC1, vburC2])
-                BurVolHash[f"{rad}_Ang_Vburr_mean"] = delta
-                BurVolHash[f"{rad}_Ang_Vburr_delta"] = mean
-                BurVolHash[f"{rad}_Ang_Vburr_Cmx"] = vburC1
-                BurVolHash[f"{rad}_Ang_Vburr_Cmn"] = vburC2
+                BurVolHash[f"{rad}_Ang_Vburr_mean"] = mean
+                BurVolHash[f"{rad}_Ang_Vburr_delta"] = delta
+                BurVolHash[f"{rad}_Ang_Vburr_Cmx"] = vburC2
+                BurVolHash[f"{rad}_Ang_Vburr_Cmn"] = vburC1
 
             hashList.append(BurVolHash)
         if "firstContactVbur" in featureList:
@@ -477,7 +664,7 @@ def ETKDGFeats(featureList , alkeneID , ETKDGPath ):
                     cH = f"C" + str(cStr)
                     alkeneCarbon = cc[i]
                     otherCarbon = cc[i-1]
-                    print(coordinates[alkeneCarbon] , coordinates[otherCarbon])
+                    #print(coordinates[alkeneCarbon] , coordinates[otherCarbon])
                     sterimol_values = Sterimol(elements, coordinates, int(alkeneCarbon+1), int(otherCarbon+1)) 
                     sterimol_values.bury(method="delete", sphere_radius=float(rad))
                     L = sterimol_values.L_value
@@ -499,13 +686,91 @@ def ETKDGFeats(featureList , alkeneID , ETKDGPath ):
         df_row = pd.DataFrame([masterDict]) 
         featuresMASTDF = pd.concat([featuresMASTDF, df_row], ignore_index=True)
     return featuresMASTDF
+def CRESTFeats(featureList , alkeneID , CRESTPath ):
+    featuresMASTDF = pd.DataFrame()
+    for id , smilesStr in alkeneID.items():
+        hashList = []
+        #print(id,smilesStr)
+        idHash = {"SMILES" : smilesStr , "ID" : id}  
+        hashList.append(idHash) 
+        cc , molec = getCC(smilesStr)
+        C1Neighbors = molec.GetAtomWithIdx(cc[0]).GetNeighbors()
+        C1Neighbors = [nbr.GetIdx() for nbr in C1Neighbors if nbr.GetIdx() != cc[1]]
+        C2Neighbors = molec.GetAtomWithIdx(cc[1]).GetNeighbors()
+        C2Neighbors = [nbr.GetIdx() for nbr in C2Neighbors if nbr.GetIdx() != cc[0]]
+        structFile = CRESTPath / id / f"crest_conformers.xyz"
+        energyFile = CRESTPath / id / f"crest.energies"
+        crestChem = CrestChemical(id , smilesStr , structFile , energyFile)
+        crestChem.getConformers()
+        crestChem.getBoltzmannWeights(298.15)
+        if "%Vbur" in featureList:
+            radList = [2.0,2.5 , 3.0 , 3.5]
+            # Storage
+            BurVolHash = crestChem.getBurriedVol({cc[0] : ["C" , "mn"] , cc[1] : ["C" , "mx"]} , radList)
+            hashList.append(BurVolHash)
+        if "firstContactVbur" in featureList:
+            radList = [2.0,2.5,3.0,3.5,4.0]
+            vBurHash = {}
+            neighborLst = [C1Neighbors , C2Neighbors]
+            for i in range(len(cc)):
+                alkeneCarbon = cc[i]
+                vBurHash[f"C_{alkeneCarbon}"] = {neighbor : {rad :[] for rad in radList}for neighbor in neighborLst[i]}
+            firstContactHash = crestChem.getFirstContact(cc , radList , vBurHash)
+            hashList.append(firstContactHash)
+        if "orangeSlices" in featureList:
+            radList = [2.0,2.5,3.0]
+            orangeSlices = crestChem.getSlicedOranges(cc[0] , cc[1] , radList , C1Neighbors , C2Neighbors)
+            hashList.append(orangeSlices)
+        if "%VburSemiCylinders" in featureList:
+            radList = [2.5 , 3.0 , 3.5]
+            semiCylinders = crestChem.getCappedSemiCylinders(cc[0] , cc[1] , radList , C1Neighbors , C2Neighbors)
+            hashList.append(semiCylinders)
+        if "Sterimol" in featureList:
+            radList = [2.0 , 2.5, 3.0,4.0,4.5]
+            atoms = {cc[0] : ["C1"] , cc[1] : ["C2"]}
+            sterimolHash = crestChem.getSterimol(atoms , radList , cc)
+            hashList.append(sterimolHash)
+        masterDict = {}
+        for d in hashList:
+            masterDict.update(d)
+        df_row = pd.DataFrame([masterDict])
+        featuresMASTDF = pd.concat([featuresMASTDF, df_row], ignore_index=True)
+    return featuresMASTDF
 if __name__ == "__main__":
     featureList = ["%Vbur" , "%VburSemiCylinders" , "Sterimol" , "firstContactVbur" , "orangeSlices"]
     alkeneCSV = Path(sys.argv[1])
+    outPath = Path(sys.argv[2])
     alkeneID = {}
     for idx , row in pd.read_csv(alkeneCSV).iterrows():
         alkeneID[row["ID"]] = row["SMILES"]
-    ETKDGPath = Path(sys.argv[2])
-    outPath = Path(sys.argv[3])
-    featuresDF = ETKDGFeats(featureList , alkeneID , ETKDGPath)
-    featuresDF.to_csv(outPath / "ETKDGfeatures.csv" , index=False)
+    while True:
+        ETKDGOrCREST = input("Are you using ETKDG or CREST coordinates? (Enter ETKDG or CREST): ")
+        if ETKDGOrCREST.upper() == "ETKDG":
+            break
+        elif ETKDGOrCREST.upper() == "CREST":
+            break
+        else:
+            print("Invalid input. Please enter 'ETKDG' or 'CREST'.")
+    if ETKDGOrCREST.upper() == "CREST":
+        crestPath = input("Enter the path to the CREST coordinates directory: ")
+        crestPath = Path(crestPath)
+        if not crestPath.exists():
+            print(f"Error: The path {crestPath} does not exist.")
+            sys.exit(1)
+        if not outPath.exists():
+            #Make output directory if it doesn't exist
+            outPath.mkdir(parents=True, exist_ok=True)
+        featuresDF = CRESTFeats(featureList , alkeneID , crestPath)
+        featuresDF.to_csv(outPath / "CRESTfeatures.csv" , index=False)
+
+    elif ETKDGOrCREST.upper() == "ETKDG":
+        ETKDGPath = input("Enter the path to the ETKDG coordinates directory: ")
+        ETKDGPath = Path(ETKDGPath)
+        if not ETKDGPath.exists():
+            print(f"Error: The path {ETKDGPath} does not exist.")
+            sys.exit(1)
+        if not outPath.exists():
+            #Make output directory if it doesn't exist
+            outPath.mkdir(parents=True, exist_ok=True)
+        featuresDF = ETKDGFeats(featureList , alkeneID , ETKDGPath)
+        featuresDF.to_csv(outPath / "ETKDGfeatures.csv" , index=False)
