@@ -39,8 +39,16 @@ class CrestChemical:
         self.energyFile = energyFile
         self.conformersHash = {}
     def getConformers(self):
-        if numComs == 0:
-            numComs +=1
+        def is_float(num):
+            try:
+                float(num)
+                return True
+            except ValueError:
+                return False
+        coordsFile = self.strucFile
+        pathNameMAST = self.name
+        numAtoms = self.NumAtoms
+        numComs = self.NumConfs
         comCount = 0
         confHash = {}
         termMiddle = False
@@ -73,18 +81,20 @@ class CrestChemical:
                     energyLevel = float(line.strip())
             if not termMiddle:
                 confHash[pathNameMAST + "_conf_" + str(comCount)] = {"EnergyLevel" : energyLevel , "coordinates" : coordHash}
-    def getBoltzmannWeights(self , hartree , temperature ):
-        if hartree:
-            R = 1.987204e-3
-            HARTREE_TO_KCAL = 627.5094740631
-            energies = list(self.conformersHash.keys())
-            kCalE = [e * HARTREE_TO_KCAL for e in energies ]
-            minE = min(kCalE)
-            rE_kCal = [e - minE for e in kCalE ]
-            boltzmannFacts =[np.exp((-1 * e) / (R * temperature)) for e in rE_kCal ]
-            self.boltzmannFactors = boltzmannFacts 
-            self.relEnergies = rE_kCal
-    def getBurriedVol(self , atoms , radList ): #atoms = { idx : ["C"  , "alkene"] , ix : ["C" , "alkene2"]}
+        self.conformersHash = confHash
+        self.atomSet = atomSet
+    def getBoltzmannWeights(self , temperature):
+        #Assume kCal/mol for energy input
+        R = 0.0019872041 #kcal/mol*K
+        self.boltzmannFactors = []
+        for conformer , infoHash in self.conformersHash.items():
+            energy = infoHash["EnergyLevel"]
+            boltzmannFactor = np.exp(-energy/(R*temperature))
+            self.boltzmannFactors.append(boltzmannFactor)
+        #lowE index 
+        lowEIndex = self.boltzmannFactors.index(max(self.boltzmannFactors))
+        self.lowEIndex = lowEIndex
+    def getBurriedVol(self , atoms , radList ): #atoms = { idx : ["C"  , "mn"] , ix : ["C" , "mx"]}
         burriedVolumeHash = {}
         boltzSum = sum(self.boltzmannFactors)
         for rad in radList:
@@ -92,15 +102,22 @@ class CrestChemical:
             for atom , name in atoms.items():
                 symbol = name[0]
                 nameStr = name[1]
-                saveStr = f"{rad}_Ang_Vburr_{symbol}{nameStr}"
+                saveStr = f"{rad}_Ang_Vburr_{symbol}{nameStr}" #2.0_Ang_Vburr_Cmn
                 enum = 0
                 totVburr = 0
-                for energy , coordsHash in self.conformersHash.items():
+                for conformer , infoHash in self.conformersHash.items():
+                    atomList = []
+                    coordList = []
+                    for atoms , coords in infoHash["coordinates"].items():
+                        atomList.append(atoms.split(",")[1])
+                        coordList.append([float(num) for num in coords])
                     boltzFact = self.boltzmannFactors[enum]
-                    vBur = BuriedVolume(coordsHash["atoms"],coordsHash["coordinates"],atom,include_hs=True,radius=rad).fraction_buried_volume
+                    vBur = BuriedVolume(atomList ,coordList,atom,include_hs=True,radius=rad).fraction_buried_volume
+                    if enum == self.lowEIndex:
+                        burriedVolumeHash[f"{rad}_Ang_Vburr_{symbol}{nameStr}_lowE"] = vBur
                     enum +=1
                     weightedVbur = boltzFact * vBur
-                    tutVburr += weightedVbur
+                    totVburr += weightedVbur
                 avgVbur = totVburr / boltzSum
                 burriedVolumeHash[saveStr] = avgVbur
                 vBurrList.append(avgVbur)
@@ -109,17 +126,17 @@ class CrestChemical:
             burriedVolumeHash[f"{rad}_Ang_Vburr_mean"] = meanVburr
             burriedVolumeHash[f"{rad}_Ang_Vburr_delta"] = deltaVburr
         return burriedVolumeHash
-    def getBurriedCylinder(self , alkeneIndex , radList , g ):
+    def getCappedSemiCylinders(self , alkeneIndex , radList , g ):
         burriedVolumeHash = {}
         boltzSum = sum(self.boltzmannFactors)
         for rad in radList:
             enum = 0
-            for energy , coordsHash in self.conformersHash.items():
+            for conformer , infoHash in self.conformersHash.items():
                 boltzFact = self.boltzmannFactors[enum]
                 coordHash = {}
                 for i in range(self.NumAtoms):
-                    atom = coordsHash["atoms"][i]
-                    coordinates = coordsHash["coordinates"][i]
+                    atom = infoHash["atoms"][i]
+                    coordinates = infoHash["coordinates"][i]
                     coordHash[i] = [atom , "0" ]
                     for coord in coordinates:
                         coordHash[i].append(coord)
@@ -132,7 +149,7 @@ class CrestChemical:
                 Cburr = mainCylinder.getBurriedVolume(False)
                 enum +=1
                 weightedVbur = boltzFact * vBur
-                tutVburr += weightedVbur
+                totVburr += weightedVbur
             avgVbur = totVburr / boltzSum
             burriedVolumeHash[saveStr] = avgVbur
         return burriedVolumeHash
