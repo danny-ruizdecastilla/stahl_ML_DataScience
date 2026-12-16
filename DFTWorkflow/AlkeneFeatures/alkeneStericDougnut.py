@@ -243,6 +243,7 @@ class alkeneSemiCylinders:
         self.xVec = xVec
         alkeneVec = self.C1- self.C2 #vector between C1 and C2
         self.alkeneVec = alkeneVec 
+        print("alkeneVec" , np.linalg.norm(alkeneVec))
         self.height = np.linalg.norm(alkeneVec)#alkeneBondLength 
         # vectors from carbons to neighbors
         c1Contacts = C1Hash["1"]
@@ -262,13 +263,13 @@ class alkeneSemiCylinders:
         c1Proj2 = np.dot(c1Vec2, alkeneUnit)
         c1CapHeight = max([np.linalg.norm(c1Proj1) , np.linalg.norm(c1Proj2)])
         self.C1CapHeight = c1CapHeight + 0.45
-        #print(self.C1CapHeight)
+        print(self.C1CapHeight)
 
         c2Proj1 = np.dot(c2Vec1, alkeneUnit)
         c2Proj2 = np.dot(c2Vec2, alkeneUnit)
         c2CapHeight = max([np.linalg.norm(c2Proj1) , np.linalg.norm(c2Proj2)])
         self.C2CapHeight = c2CapHeight + 0.45
-        #print(self.C2CapHeight)
+        print(self.C2CapHeight)
 
         # plane normals
         c1Orth = np.cross(c1Vec1, c1Vec2)
@@ -319,6 +320,7 @@ class alkeneSemiCylinders:
             idxList.append(_)
             atoms.append(coords)
             symbolList.append(val[0])
+        print("indices: " , idxList)
         atoms = np.array(atoms)
         translated = atoms - self.centerPoint
         newAtoms = (self.basisMatrixInv @ translated.T).T
@@ -390,8 +392,10 @@ class alkeneSemiCylinders:
                     maskedSymbol.append(symbolList[i])
             return maskedList , maskedIdx, maskedSymbol , np.abs(vol) , funcList
         c1CapAtoms , c1CapIdx , c1CapSymbols , c1Vol , c1FuncList = createCaps(newAtoms , idxList , symbolList , c1End, c1Int ,c1Int[0] , c1End[0] )
+        #print("c1CapAtoms" , c1CapAtoms , "c1CapIdx" , c1CapIdx , "c1CapSymbols" , c1CapSymbols , "c1Vol" , c1Vol)
         self.C1FuncList = c1FuncList
         c2CapAtoms , c2CapIdx , c2CapSymbols , c2Vol , c2FuncList = createCaps(newAtoms , idxList , symbolList , c2End, c2Int , c2End[0] , c2Int[0])
+        #print("c2CapAtoms" , c2CapAtoms , "c2CapIdx" , c2CapIdx , "c2CapSymbols" , c2CapSymbols , "c2Vol" , c2Vol)
         self.C2FuncList = c2FuncList
         acceptedIdx.extend(c1CapIdx)
         acceptedIdx.extend(c2CapIdx)
@@ -616,13 +620,76 @@ def main(logFile , smilesStr, radius , linkIdx):
     mainCylinder.getAtoms(coordHash ,bondHash, True)
     semiSegmentsHash = mainCylinder.getBurriedVolume(True , True)
     print(semiSegmentsHash)
+def drawXYZ(xyzFile, smilesStr , radius):
+    cc , molec = getCC(smilesStr)
+    #print(cc)
+    C1 = cc[1] + 1
+    C2 = cc[0] + 1 
+    g = Graph()
+    bondHash = {}
+    idx = 0
+    for bond in molec.GetBonds():
 
+        start, end = bond.GetBeginAtomIdx(), bond.GetEndAtomIdx()
+        bondStr = bond.GetBondType()
+        #print(bondStr)
+        bondHash[idx] = {"idxList" : [start , end ] , "bondType" : str(bondStr)}
+        idx +=1 
+        g.add_edge(start, end)
+    #print(bondHash)
+    CminNeighbors = list(g.neighbors(int(C1-1)))
+    CminNeighbors.remove(int(C2-1))
+    CmaxNeighbors = list(g.neighbors(int(C2-1)))
+    CmaxNeighbors.remove(int(C1-1))
+    CmaxContacts = []
+    CminContacts = []
+    coordHash = {}
+    #read coordinates from xyz file
+    with open(xyzFile , 'r') as file:
+        for idx , line in enumerate(file):
+            if idx == 0:
+                numAtoms = int(line.strip())
+            elif idx == 1:
+                continue
+            else:
+                lineOptions = line.strip().split()
+                atom = str(lineOptions[0])
+                coords = [float(num) for num in lineOptions[1:4]]
+                coordHash[idx-2] = [atom , "0" , coords[0] , coords[1] , coords[2]]
+    #print(coordHash.keys())
+    for atomIdx , coords in coordHash.items():
+        atomIdx +=1
+        if atomIdx == C1:
+            c1_coords = np.array(coords[2:5])
+            c1Idx = atomIdx
+        elif atomIdx == C2:
+            c2_coords = coords[2:5]
+            c2Idx = atomIdx
+        if (atomIdx-1) in CminNeighbors:
+            crds = np.array(coords[2:5])
+            CminContacts.append(crds) 
+        if (atomIdx-1) in CmaxNeighbors:
+            crds = np.array(coords[2:5])
+            CmaxContacts.append(crds) 
+    C1Hash = {"0" : c1_coords , "1" : CminContacts , "idx" : c1Idx}
+    C2Hash = {"0" : c2_coords , "1" : CmaxContacts , "idx" : c2Idx}
+    mainCylinder = alkeneSemiCylinders(C1Hash , C2Hash , radius , 0.15)
+    print(C1Hash , C2Hash)
+    mainCylinder.getAtoms(coordHash ,bondHash, True)
+    semiSegmentsHash = mainCylinder.getBurriedVolume(True , True)
+    print(semiSegmentsHash)
 if __name__ == "__main__":
 
-
+    '''
     logFile = str(sys.argv[1])
     smilesStr = str(sys.argv[2])
     radius = float(sys.argv[3])
     linkIdx = int(sys.argv[4])
     main(logFile , smilesStr , radius , linkIdx)
+
+    '''
+    xyzFile = str(sys.argv[1])
+    smilesStr = str(sys.argv[2])
+    radius = float(sys.argv[3])
+    drawXYZ(xyzFile, smilesStr , radius)
     

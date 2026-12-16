@@ -48,7 +48,6 @@ class CrestChemical:
         coordsFile = self.strucFile
         pathNameMAST = self.name
         numComs = self.NumConfs
-        print(numComs)
         comCount = 0
         confHash = {}
         termMiddle = False
@@ -57,19 +56,16 @@ class CrestChemical:
             coordHash = None
             for idx , line in enumerate(file):
                 if comCount ==numComs and coordHash is not None:
-                    print(coordHash)
                     confHash[pathNameMAST + "_conf_" + str(comCount)] = {"EnergyLevel" : energyLevel , "coordinates" : coordHash}
                     termMiddle = True
                     atomIdx = 0
                     break
                 elif line.strip() == str(numAtoms):#Begin
-                    print("Begin")
                     if coordHash is None:#intialize
                         self.NumAtoms = int(line.strip())
                         coordHash = {}
                         atomIdx = 0
                     else: #new 3d conformer
-                        print(coordHash)
                         confHash[pathNameMAST + "_conf_" + str(comCount)] = {"EnergyLevel" : energyLevel , "coordinates" : coordHash}
                         coordHash = {}
                         comCount +=1
@@ -416,7 +412,7 @@ def ETKDGFeats(featureList , alkeneID , ETKDGPath ):
                     atom = str(lineOptions[0])
                     coords = [float(num) for num in lineOptions[1:4]]
                     coordHash[idx-2] = [atom , "0" , coords[0] , coords[1] , coords[2]]
-        print("coordHash:", coordHash)
+        #print("coordHash:", coordHash)
 
         if "%Vbur" in featureList:
 
@@ -622,9 +618,6 @@ def ETKDGFeats(featureList , alkeneID , ETKDGPath ):
                     CmaxContacts.append(crds) 
             C1Hash = {"0" : c1_coords , "1" : CminContacts , "idx" : c1Idx}
             C2Hash = {"0" : c2_coords , "1" : CmaxContacts , "idx" : c2Idx}
-            print(C1Hash)
-            print(C2Hash)
-            print("checkCoordHash" , coordHash)
             for rad in radList:
                 mainCylinder = alkeneSemiCylinders(C1Hash , C2Hash , rad , 0.15)
                 mainCylinder.getAtoms(coordHash ,{"Nan" : "Nan"} , False)
