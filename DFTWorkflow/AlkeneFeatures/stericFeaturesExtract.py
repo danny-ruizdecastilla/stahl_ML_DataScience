@@ -160,8 +160,8 @@ class CrestChemical:
                 if idx in C2Neighbors:
                     crds = np.array(coords[2:5])
                     CmaxContacts.append(crds) 
-            C1Hash = {"0" : c1_coords , "1" : CminContacts , "idx" : c1Idx}
-            C2Hash = {"0" : c2_coords , "1" : CmaxContacts , "idx" : c2Idx}
+            C1Hash = {"0" : c1_coords , "1" : CminContacts , "idx" : c1Idx + 1}
+            C2Hash = {"0" : c2_coords , "1" : CmaxContacts , "idx" : c2Idx + 1}
             for rad in radList:
                 mainCylinder = alkeneSemiCylinders(C1Hash , C2Hash , rad , 0.15)
                 mainCylinder.getAtoms(coordHash ,{"Nan" : "Nan"} , False)
