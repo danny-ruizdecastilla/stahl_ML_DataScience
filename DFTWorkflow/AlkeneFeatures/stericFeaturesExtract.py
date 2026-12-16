@@ -415,8 +415,8 @@ def ETKDGFeats(featureList , alkeneID , ETKDGPath ):
                     lineOptions = line.strip().split()
                     atom = str(lineOptions[0])
                     coords = [float(num) for num in lineOptions[1:4]]
-                    coordHash[idx-1] = [atom , "0" , coords[0] , coords[1] , coords[2]]
-        #print(coordHash)
+                    coordHash[idx-2] = [atom , "0" , coords[0] , coords[1] , coords[2]]
+        print("coordHash:", coordHash)
 
         if "%Vbur" in featureList:
 
@@ -585,37 +585,46 @@ def ETKDGFeats(featureList , alkeneID , ETKDGPath ):
             radList = [2.5 , 3.0 , 3.5]
             segmentList = ["maxSemiPi" , "minSemiPi" , "maxSemiOrth" , "minSemiOrth" , "maxCap" , "minCap" , "CburrTot"]
             cappedSemis = {segment : {r : [] for r in radList} for segment in segmentList}
+            C1 = cc[1] + 1
+            C2 = cc[0] + 1 
             g = Graph()
+            bondHash = {}
+            idx = 0
             for bond in molec.GetBonds():
-                start, end = bond.GetBeginAtomIdx(), bond.GetEndAtomIdx()
-                g.add_edge(start, end)
-            CminNeighbors = list(g.neighbors(cc[0]))
-            CminNeighbors.remove(cc[1])
-            CmaxNeighbors = list(g.neighbors(cc[1]))
-            CmaxNeighbors.remove(cc[0])
-            #print(CmaxNeighbors)
-            #print(CminNeighbors)
-            #C1Hash = {"0" : [x,y,z] , "1" : [[x,y,z] , [x,y,z]]  , "idx" : idx}
 
+                start, end = bond.GetBeginAtomIdx(), bond.GetEndAtomIdx()
+                bondStr = bond.GetBondType()
+                #print(bondStr)
+                bondHash[idx] = {"idxList" : [start , end ] , "bondType" : str(bondStr)}
+                idx +=1 
+                g.add_edge(start, end)
+            #print(bondHash)
+            CminNeighbors = list(g.neighbors(int(C1-1)))
+            CminNeighbors.remove(int(C2-1))
+            CmaxNeighbors = list(g.neighbors(int(C2-1)))
+            CmaxNeighbors.remove(int(C1-1))
             CmaxContacts = []
             CminContacts = []
             idx = 0
-            for _ , coords in coordHash.items():
-                if idx == cc[0]:
+            for atomIdx , coords in coordHash.items():
+                atomIdx +=1
+                if atomIdx == C1:
                     c1_coords = np.array(coords[2:5])
-                    c1Idx = idx
-                elif idx == cc[1]:
+                    c1Idx = atomIdx
+                elif atomIdx == C2:
                     c2_coords = coords[2:5]
-                    c2Idx = idx 
-                if idx in CminNeighbors:
+                    c2Idx = atomIdx
+                if (atomIdx-1) in CminNeighbors:
                     crds = np.array(coords[2:5])
                     CminContacts.append(crds) 
-                if idx in CmaxNeighbors:
+                if (atomIdx-1) in CmaxNeighbors:
                     crds = np.array(coords[2:5])
                     CmaxContacts.append(crds) 
-                idx +=1
             C1Hash = {"0" : c1_coords , "1" : CminContacts , "idx" : c1Idx}
             C2Hash = {"0" : c2_coords , "1" : CmaxContacts , "idx" : c2Idx}
+            print(C1Hash)
+            print(C2Hash)
+            print("checkCoordHash" , coordHash)
             for rad in radList:
                 mainCylinder = alkeneSemiCylinders(C1Hash , C2Hash , rad , 0.15)
                 mainCylinder.getAtoms(coordHash ,{"Nan" : "Nan"} , False)
